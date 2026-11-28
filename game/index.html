@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>SKYFALL ISLE</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
@@ -28,8 +29,15 @@
     padding: 24px;
     text-align: center;
   }
-  #title { background: radial-gradient(ellipse at 50% 45%, rgba(8, 14, 28, 0.12), rgba(5, 9, 18, 0.72)); }
-  #won, #lost { background: rgba(5, 9, 18, 0.72); }
+  #title { background: radial-gradient(ellipse at 50% 42%, rgba(8, 14, 28, 0.02), rgba(5, 9, 18, 0.55)); }
+  #title::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 58% 30% at 50% 46%, rgba(4, 8, 16, 0.62), rgba(4, 8, 16, 0.18) 62%, transparent 78%);
+  }
+  #title > * { position: relative; z-index: 1; }
+  #won, #lost { background: linear-gradient(180deg, rgba(4, 8, 16, 0.28), rgba(4, 8, 16, 0.62)); }
   #pause { background: rgba(5, 9, 18, 0.45); }
   h1 {
     margin: 0;
@@ -40,16 +48,28 @@
   }
   h2 {
     margin: 0;
-    font-size: clamp(28px, 4.5vw, 54px);
-    letter-spacing: 0.06em;
-    text-shadow: 0 3px 18px rgba(0, 0, 0, 0.7);
+    font-size: clamp(26px, 4vw, 46px);
+    letter-spacing: 0.08em;
+    text-shadow: 0 3px 18px rgba(0, 0, 0, 0.75);
   }
   .tagline {
     margin: 0;
-    max-width: 34em;
+    max-width: 46em;
     color: #d6e6f7;
     font-size: clamp(14px, 1.6vw, 19px);
     line-height: 1.45;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  }
+  #title-meta {
+    margin: 0;
+    padding: 4px 12px;
+    border: 1px solid rgba(140, 240, 255, 0.28);
+    border-radius: 999px;
+    background: rgba(5, 11, 22, 0.6);
+    color: #9fe6ff;
+    font-size: 12px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
   }
   .action {
@@ -61,37 +81,250 @@
   }
   #title .action { animation: pulse 1.8s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.45; } }
-  #won p, #lost p { margin: 0; font-size: clamp(15px, 1.7vw, 20px); }
 
-  #stats {
-    position: absolute;
-    top: 16px;
-    left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 10px 14px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 10px;
-    background: rgba(8, 13, 24, 0.55);
-    font-size: 15px;
-    font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 3px #000;
+  /* ---------------------------------------------------------------- HUD */
+  #hud { position: absolute; inset: 0; }
+  .panel {
+    border: 1px solid rgba(150, 215, 255, 0.24);
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(10, 19, 34, 0.72), rgba(6, 11, 22, 0.62));
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(180, 230, 255, 0.08);
+    backdrop-filter: blur(6px);
   }
-  #toast {
+  .panel-label {
+    color: #8fb4d4;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+  .value { font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; }
+
+  /* Top centre: objective, conditions and the rim timer. */
+  #topbar {
     position: absolute;
-    top: 18px;
+    top: 14px;
     left: 50%;
-    max-width: min(70vw, 640px);
-    padding: 9px 16px;
+    width: min(660px, 50vw);
+    padding: 9px 16px 11px;
     transform: translateX(-50%);
-    border: 1px solid rgba(255, 212, 121, 0.35);
-    border-radius: 999px;
-    background: rgba(10, 17, 30, 0.8);
-    color: #ffe8b0;
-    font-size: 15px;
     text-align: center;
   }
+  #objective-title {
+    color: #ffd479;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    text-shadow: 0 0 14px rgba(255, 212, 121, 0.45), 0 2px 4px #000;
+  }
+  #objective-conditions {
+    margin-top: 3px;
+    color: #c8dcef;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  #objective-conditions .win { color: #8ff0ff; font-weight: 700; }
+  #objective-conditions .lose { color: #ff9f9f; font-weight: 700; }
+  #objective-conditions .dot { margin: 0 8px; color: #5f7b96; }
+  #rim {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+  #rim-track {
+    position: relative;
+    flex: 1;
+    height: 7px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(4, 10, 20, 0.85);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  #rim-fill {
+    position: absolute;
+    inset: 0 100% 0 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ff9c4a, #ffd479);
+    box-shadow: 0 0 10px rgba(255, 190, 100, 0.7);
+    transition: right 0.1s linear;
+  }
+  #rim-label {
+    flex: 0 0 auto;
+    color: #ffcf8a;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  #rim.soon #rim-fill { background: linear-gradient(90deg, #ff5f4a, #ffa53a); }
+  #rim.soon #rim-label { color: #ff8c72; }
+
+  /* Left: the mission counters and the shard compass. */
+  #mission {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    width: 216px;
+    padding: 12px 14px 13px;
+  }
+  #shard-line {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    margin: 4px 0 8px;
+  }
+  #shard-num {
+    color: #9ff4ff;
+    font-size: 38px;
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.02em;
+    text-shadow: 0 0 18px rgba(120, 230, 255, 0.65), 0 2px 4px #000;
+  }
+  #shard-of { color: #7fa3bf; font-size: 18px; font-weight: 700; }
+  .stat-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 0;
+    border-top: 1px solid rgba(150, 215, 255, 0.12);
+  }
+  .stat-row .panel-label { font-size: 9px; letter-spacing: 0.16em; }
+  .stat-row b { font-size: 15px; font-weight: 700; color: #eaf5ff; }
+  #compass {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 9px;
+    padding: 6px 8px;
+    border: 1px solid rgba(120, 230, 255, 0.28);
+    border-radius: 9px;
+    background: rgba(20, 70, 92, 0.35);
+  }
+  #compass-dial {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid rgba(140, 240, 255, 0.4);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(110, 230, 255, 0.18), transparent 70%);
+  }
+  #compass-arrow {
+    color: #a9f7ff;
+    font-size: 16px;
+    line-height: 1;
+    text-shadow: 0 0 8px rgba(140, 240, 255, 0.9);
+    transition: transform 0.08s linear;
+  }
+  #compass-text { display: flex; flex-direction: column; }
+  #compass-text .panel-label { font-size: 8.5px; letter-spacing: 0.14em; }
+  #compass-dist { color: #c8f6ff; font-size: 13px; font-weight: 700; }
+
+  /* Right: isle integrity and the keeper's comms. */
+  #rightcol {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 232px;
+  }
+  #integrity { padding: 10px 14px 12px; }
+  #integrity-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  #integrity-head .panel-label { font-size: 9px; letter-spacing: 0.16em; white-space: nowrap; }
+  #integrity-pct {
+    color: #ffd479;
+    font-size: 20px;
+    font-weight: 800;
+    white-space: nowrap;
+    text-shadow: 0 0 14px rgba(255, 200, 110, 0.5);
+  }
+  #integrity-track {
+    position: relative;
+    height: 8px;
+    margin-top: 7px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(4, 10, 20, 0.85);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  #integrity-fill {
+    position: absolute;
+    inset: 0 0 0 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #4ce0a2, #b8f28a);
+    box-shadow: 0 0 10px rgba(90, 230, 160, 0.55);
+    transition: width 0.25s ease-out;
+  }
+  #integrity-fill.low { background: linear-gradient(90deg, #ff7a4a, #ffc44a); }
+  #comms {
+    padding: 10px 13px 12px;
+    border-left: 3px solid #ffd479;
+    border-radius: 4px 12px 12px 4px;
+  }
+  #comms-who {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #9ff4ff;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+  }
+  #comms-who .dot-live {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #6ff7c1;
+    box-shadow: 0 0 8px #6ff7c1;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  #comms-line {
+    margin-top: 6px;
+    color: #eaf3ff;
+    font-size: 13px;
+    line-height: 1.35;
+    font-style: italic;
+  }
+
+  /* Floating in-world callouts and the bottom hotbar. */
+  #callouts { position: absolute; inset: 0; overflow: hidden; }
+  .callout {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(6, 12, 24, 0.62);
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+    will-change: transform, opacity;
+  }
+  .callout.rim { color: #ffb066; border: 1px solid rgba(255, 176, 102, 0.45); }
+  .callout.shard { color: #a9f7ff; border: 1px solid rgba(140, 240, 255, 0.45); }
+  .callout.event { color: #eaf3ff; border: 1px solid rgba(220, 235, 255, 0.3); }
+
+  #sound {
+    position: absolute;
+    bottom: 16px;
+    left: 16px;
+    padding: 6px 11px;
+    color: #b9d3e8;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  #sound b { color: #9ff4ff; }
+  #sound.off b { color: #ff9f9f; }
+
   #hotbar {
     position: absolute;
     bottom: 16px;
@@ -122,41 +355,157 @@
     transform: translateY(-3px);
   }
   .slot.empty { opacity: 0.45; }
+
+  /* ---------------------------------------------------------------- end screens */
+  #won, #lost { justify-content: center; }
+  #won .end-grid, #lost .end-grid { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .results {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: min(420px, 82vw);
+    margin-top: 6px;
+    padding: 16px 20px 15px;
+    border: 1px solid rgba(150, 215, 255, 0.26);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(8, 16, 30, 0.9), rgba(5, 10, 20, 0.88));
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+    text-align: left;
+  }
+  .results-title {
+    color: #8fb4d4;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    text-align: center;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(150, 215, 255, 0.14);
+  }
+  .result-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .result-row span {
+    color: #9fb9d2;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .result-row b {
+    color: #eaf7ff;
+    font-size: 18px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .result-row b.gold { color: #ffd479; }
+  #won-shards, #lost-shards { color: #9ff4ff; }
+  #won .action, #lost .action { margin-top: 14px; }
+
+  @media (max-width: 900px) {
+    #mission { width: 176px; }
+    #rightcol { width: 196px; }
+    #topbar { width: min(520px, 46vw); }
+  }
   @media (max-width: 560px) {
     .slot { width: 60px; }
     .slot .name { font-size: 10px; }
+    #rightcol, #mission { width: 150px; }
+    #comms-line { font-size: 11px; }
   }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="SKYFALL ISLE: dig through the block ground, place blocks and bring up six gems"></canvas>
+<canvas id="game" aria-label="SKYFALL ISLE: a floating voxel isle sheds its rim while you dig for twelve sky shards"></canvas>
 <div id="ui">
   <section id="title" class="screen">
     <h1>SKYFALL ISLE</h1>
     <p class="tagline">The isle is shedding its rim — recover the 12 sky shards before you fall</p>
+    <p id="title-meta">12 shards · rim shed every 2.4s · one void below</p>
     <p class="action">Click to play</p>
   </section>
+
   <div id="hud" class="hidden">
-    <div id="stats">
-      <span id="shards">Shards 0 / 12</span>
-      <span id="nearest">Nearest shard: —</span>
-      <span id="sound">Sound on (M)</span>
+    <div id="topbar" class="panel">
+      <div id="objective-title">RECOVER THE 12 SKY SHARDS</div>
+      <div id="objective-conditions">
+        <span class="win">WIN: all 12 shards banked</span><span class="dot">·</span><span class="lose">LOSE: the isle sheds you into the void</span>
+      </div>
+      <div id="rim">
+        <span id="rim-label">NEXT RIM</span>
+        <div id="rim-track"><div id="rim-fill"></div></div>
+        <span id="rim-time" class="value">2.4s</span>
+      </div>
     </div>
-    <div id="toast" class="hidden"></div>
+
+    <div id="mission" class="panel">
+      <div class="panel-label">Mission</div>
+      <div id="shard-line"><span id="shard-num">0</span><span id="shard-of">/ 12</span></div>
+      <div class="stat-row"><span class="panel-label">Blocks placed</span><b id="placed" class="value">0</b></div>
+      <div class="stat-row"><span class="panel-label">Time survived</span><b id="time" class="value">0:00.0</b></div>
+      <div id="compass">
+        <div id="compass-dial"><div id="compass-arrow">▲</div></div>
+        <div id="compass-text">
+          <span class="panel-label">Shard compass</span>
+          <span id="compass-dist" class="value">—</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="rightcol">
+      <div id="integrity" class="panel">
+        <div id="integrity-head">
+          <span class="panel-label">Isle integrity</span>
+          <span id="integrity-pct" class="value">100%</span>
+        </div>
+        <div id="integrity-track"><div id="integrity-fill"></div></div>
+      </div>
+      <div id="comms" class="panel">
+        <div id="comms-who"><span class="dot-live"></span>WREN · ISLE KEEPER</div>
+        <div id="comms-line">Keep your feet under you, keeper. The rim does not wait.</div>
+      </div>
+    </div>
+
+    <div id="callouts"></div>
+
+    <div id="sound" class="panel">Sound <b>on</b> · M</div>
     <div id="hotbar"></div>
   </div>
+
   <section id="pause" class="screen hidden">
     <h2>Paused — click to resume</h2>
   </section>
+
   <section id="won" class="screen hidden">
-    <h2>The isle holds</h2>
-    <p id="won-time">Time 0:00.0</p>
-    <p id="won-best">Best —</p>
-    <p class="action">Click to play again</p>
+    <div class="end-grid">
+      <h2>THE ISLE IS WHOLE AGAIN</h2>
+      <p class="tagline">Every last shard is banked. The rim holds — for now.</p>
+      <div class="results">
+        <div class="results-title">Run results</div>
+        <div class="result-row"><span>Shards recovered</span><b id="won-shards" class="value">0 / 12</b></div>
+        <div class="result-row"><span>Time survived</span><b id="won-time" class="value">0:00.0</b></div>
+        <div class="result-row"><span>Blocks placed</span><b id="won-placed" class="value">0</b></div>
+        <div class="result-row"><span>Best run</span><b id="won-best" class="value gold">—</b></div>
+      </div>
+      <p class="action">Click to play again</p>
+    </div>
   </section>
+
   <section id="lost" class="screen hidden">
-    <h2 id="lost-cause">You fell into the void</h2>
-    <p class="action">Click to play again</p>
+    <div class="end-grid">
+      <h2 id="lost-cause">You fell into the void</h2>
+      <p class="tagline">The isle sheds what it cannot hold.</p>
+      <div class="results">
+        <div class="results-title">Run results</div>
+        <div class="result-row"><span>Shards recovered</span><b id="lost-shards" class="value">0 / 12</b></div>
+        <div class="result-row"><span>Time survived</span><b id="lost-time" class="value">0:00.0</b></div>
+        <div class="result-row"><span>Blocks placed</span><b id="lost-placed" class="value">0</b></div>
+        <div class="result-row"><span>Best run</span><b id="lost-best" class="value gold">—</b></div>
+      </div>
+      <p class="action">Click to play again</p>
+    </div>
   </section>
 </div>
 <script type="module" src="./src/main.js"></script>

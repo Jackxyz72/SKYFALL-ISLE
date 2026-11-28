@@ -25,7 +25,8 @@ export function createGame(random) {
   const run = {
     mode: MODE_TITLE, time: 0, shards: 0, mined: 0, placed: 0, shed: 0, crumbled: 0,
     slot: 0, inventory: { ...START_INVENTORY }, message: '', messageAt: -10,
-    target: null, digReady: 0, placeReady: 0, nearest: Infinity, best: 0, cause: '',
+    target: null, digReady: 0, placeReady: 0, nearest: Infinity, nearestPos: null,
+    best: 0, cause: '', callouts: [], integrity: 100, erodeClock: 0,
   };
 
   /** The highest grassy column near the middle: the isle's vantage point. */
@@ -58,9 +59,16 @@ export function createGame(random) {
     Object.assign(run, {
       time: 0, shards: 0, mined: 0, placed: 0, shed: 0, crumbled: 0, slot: 0,
       inventory: { ...START_INVENTORY }, message: '', messageAt: -10, target: null,
-      digReady: 0, placeReady: 0, nearest: Infinity, cause: '',
+      digReady: 0, placeReady: 0, nearest: Infinity, nearestPos: null, cause: '',
+      callouts: [], integrity: 100, erodeClock: 0,
     });
     events.length = 0;
+  }
+
+  /** A short label that floats above a place on the isle for a moment. */
+  function callout(text, x, y, z, kind = 'event') {
+    run.callouts.push({ text, x, y, z, at: run.time, kind });
+    if (run.callouts.length > 8) run.callouts.shift();
   }
 
   function toast(text) {
@@ -74,9 +82,11 @@ export function createGame(random) {
   }
 
   /** Credit a shard that the isle itself let go of. */
-  function collectShard() {
+  function collectShard(x, y, z) {
     run.shards += 1;
     toast(run.shards < SHARD_TOTAL ? `A shard tumbled free — ${run.shards} of ${SHARD_TOTAL}` : 'The last shard is yours');
+    callout('+1 SHARD BANKED', x + 0.5, y + 1.6, z + 0.5, 'shard');
+    callout(`SHARD ${run.shards}/${SHARD_TOTAL}`, x + 0.5, y + 2.8, z + 0.5, 'shard');
   }
 
   /** Blocks lost because their chain to the core broke. */
@@ -85,7 +95,7 @@ export function createGame(random) {
     for (let i = 0; i < crumbled.length; i += 1) {
       const b = crumbled[i];
       if (i % 2 === 0) burst(b.x, b.y, b.z, b.id);
-      if (b.id === SHARD) collectShard();
+      if (b.id === SHARD) collectShard(b.x, b.y, b.z);
     }
     run.crumbled += crumbled.length;
     return crumbled.length;
@@ -102,6 +112,8 @@ export function createGame(random) {
     if (result.id === SHARD) {
       run.shards += 1;
       if (run.shards < SHARD_TOTAL) toast(`Sky shard ${run.shards} of ${SHARD_TOTAL}`);
+      callout('+1 SHARD BANKED', target.x + 0.5, target.y + 1.6, target.z + 0.5, 'shard');
+      callout(`SHARD ${run.shards}/${SHARD_TOTAL}`, target.x + 0.5, target.y + 2.8, target.z + 0.5, 'shard');
     } else if (result.id in run.inventory) {
       run.inventory[result.id] += 1;
     }
@@ -132,11 +144,16 @@ export function createGame(random) {
   function nearestShard() {
     const eye = player.eye();
     let best = Infinity;
+    let at = null;
     for (const p of world.pendingShards()) {
       const d = Math.hypot(p.x + 0.5 - eye.x, p.y + 0.5 - eye.y, p.z + 0.5 - eye.z);
-      if (d < best) best = d;
+      if (d < best) {
+        best = d;
+        at = p;
+      }
     }
     run.nearest = best;
+    run.nearestPos = at;
   }
 
   function endRun(mode, cause) {
@@ -172,13 +189,20 @@ export function createGame(random) {
     if (erosion) {
       for (const b of erosion.removed) burst(b.x, b.y, b.z, b.id);
       run.shed += erosion.removed.length;
+      const first = erosion.removed[0];
+      if (first) callout('RIM SHED!', first.x + 0.5, first.y + 1.4, first.z + 0.5, 'rim');
       collapse(erosion.crumbled);
     }
 
     nearestShard();
 
     if (player.body.y < VOID_Y) endRun(MODE_LOST, 'You fell into the void');
-    else if (run.shards >= SHARD_TOTAL) endRun(MODE_WON, 'The isle holds');
+    else if (run.shards >= SHARD_TOTAL) endRun(MODE_WON, 'THE ISLE IS WHOLE AGAIN');
+
+    run.erodeClock = world.erodeClock;
+    if (run.tick === undefined) run.tick = 0;
+    run.tick += 1;
+    if (run.tick % 12 === 0) run.integrity = world.integrity();
   }
 
   reset();

@@ -1,9 +1,10 @@
 // Boot and the one loop: input is read every frame, the game advances in fixed 1/60 s steps and the
-// view paints what is there. Title, play, paused, won and lost screens.
+// view paints what is there. Title, play, paused, won and lost screens, a full systems HUD with live
+// counters, a shard compass, the isle's integrity and Wren's comms, plus floating event callouts.
 //
 // ?seed=N fixes the world. ?shot=start|play|end (with &seed=N) stages that scene instead of running
 // the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, BLOCKS, HOTBAR, SHARD_TOTAL, STEP } from './config.js';
+import { BEST_KEY, BLOCKS, ERODE_EVERY, HOTBAR, SHARD_TOTAL, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createGame, MODE_LOST, MODE_PAUSED, MODE_PLAY, MODE_TITLE, MODE_WON } from './game.js';
 import { createInput } from './input.js';
@@ -21,6 +22,8 @@ const canvas = document.getElementById('game');
 const game = createGame(createRandom(seed));
 const view = createView(canvas);
 const audio = createAudio();
+// A small handle for debugging from the console; the game itself never reads it.
+window.__skyfall = { game, view };
 
 function readBest() {
   try {
@@ -35,17 +38,32 @@ let best = readBest();
 const ui = {
   title: document.getElementById('title'),
   hud: document.getElementById('hud'),
-  shards: document.getElementById('shards'),
-  nearest: document.getElementById('nearest'),
+  shardNum: document.getElementById('shard-num'),
+  placed: document.getElementById('placed'),
+  time: document.getElementById('time'),
+  compassArrow: document.getElementById('compass-arrow'),
+  compassDist: document.getElementById('compass-dist'),
+  integrityPct: document.getElementById('integrity-pct'),
+  integrityFill: document.getElementById('integrity-fill'),
+  rim: document.getElementById('rim'),
+  rimFill: document.getElementById('rim-fill'),
+  rimTime: document.getElementById('rim-time'),
+  commsLine: document.getElementById('comms-line'),
+  callouts: document.getElementById('callouts'),
   sound: document.getElementById('sound'),
-  toast: document.getElementById('toast'),
   hotbar: document.getElementById('hotbar'),
   pause: document.getElementById('pause'),
   won: document.getElementById('won'),
+  wonShards: document.getElementById('won-shards'),
   wonTime: document.getElementById('won-time'),
+  wonPlaced: document.getElementById('won-placed'),
   wonBest: document.getElementById('won-best'),
   lost: document.getElementById('lost'),
   lostCause: document.getElementById('lost-cause'),
+  lostShards: document.getElementById('lost-shards'),
+  lostTime: document.getElementById('lost-time'),
+  lostPlaced: document.getElementById('lost-placed'),
+  lostBest: document.getElementById('lost-best'),
 };
 
 const slots = HOTBAR.map((id, index) => {
@@ -66,6 +84,27 @@ const slots = HOTBAR.map((id, index) => {
 });
 
 const TOAST_SECONDS = 3.2;
+const CALLOUT_SECONDS = 3.1;
+
+/** Wren's radio lines: the isle keeper keeps talking while the rim comes apart. */
+const WREN_LINES = [
+  "Rim's going on the west side — move, keeper!",
+  'The shards sing louder when you are close. Follow the light.',
+  'Cut the wrong block and the isle remembers. Build outward, not down.',
+  'Twelve shards. The sky keeps count even when you do not.',
+  'Clouds below you now. Lovely view. Do not get a closer one.',
+  'I can see your beacon from the far isle. Keep it burning.',
+  'Integrity is slipping. So is my patience — move, keeper.',
+  'The keel is the spine of this place. Mind what you take from it.',
+];
+
+function wrenLine(run) {
+  const remaining = ERODE_EVERY - run.erodeClock;
+  if (run.mode === MODE_PLAY && remaining < 0.7) return "Rim's going on the west side — move, keeper!";
+  if (run.shards > 0 && run.shards % 4 === 0 && run.time - run.messageAt < 2) return 'That is another one banked. The rim felt that.';
+  const index = Math.floor(run.time / 6.5) % WREN_LINES.length;
+  return WREN_LINES[index];
+}
 
 function formatTime(seconds) {
   const total = Math.max(0, seconds);
@@ -73,20 +112,91 @@ function formatTime(seconds) {
   return `${minutes}:${(total - minutes * 60).toFixed(1).padStart(4, '0')}`;
 }
 
+const calloutEls = new Map();
+
+/** Float each live callout above the world point it belongs to. */
+function updateCallouts(run) {
+  const list = run.callouts ?? [];
+  const active = new Set(list);
+  for (const [callout, el] of calloutEls) {
+    if (!active.has(callout) || run.time - callout.at > CALLOUT_SECONDS) {
+      el.remove();
+      calloutEls.delete(callout);
+    }
+  }
+  for (const callout of list) {
+    const age = run.time - callout.at;
+    if (age < 0 || age > CALLOUT_SECONDS) continue;
+    let el = calloutEls.get(callout);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = `callout ${callout.kind ?? 'event'}`;
+      el.textContent = callout.text;
+      ui.callouts.append(el);
+      calloutEls.set(callout, el);
+    }
+    const point = view.project(callout.x, callout.y, callout.z);
+    if (!point) {
+      el.style.display = 'none';
+      continue;
+    }
+    el.style.display = '';
+    const rise = Math.min(age, 1) * 24;
+    const fade = age > CALLOUT_SECONDS - 0.7 ? (CALLOUT_SECONDS - age) / 0.7 : 1;
+    el.style.transform = `translate(-50%, -50%) translate(${point.x.toFixed(1)}px, ${(point.y - rise).toFixed(1)}px)`;
+    el.style.opacity = Math.max(0, fade).toFixed(2);
+  }
+}
+
 /** Paint the DOM overlay from the run: title, HUD, hotbar, toast, pause, win and loss. */
 function updateOverlay() {
-  const { run } = game;
+  const { run, player } = game;
   const playing = run.mode === MODE_PLAY;
   const paused = run.mode === MODE_PAUSED;
+  const ended = run.mode === MODE_WON || run.mode === MODE_LOST;
   ui.title.classList.toggle('hidden', run.mode !== MODE_TITLE);
   ui.pause.classList.toggle('hidden', !paused);
   ui.won.classList.toggle('hidden', run.mode !== MODE_WON);
   ui.lost.classList.toggle('hidden', run.mode !== MODE_LOST);
   ui.hud.classList.toggle('hidden', !(playing || paused));
 
-  ui.shards.textContent = `Shards ${run.shards} / ${SHARD_TOTAL}`;
-  ui.nearest.textContent = `Nearest shard: ${Number.isFinite(run.nearest) ? `${Math.round(run.nearest)} m` : '—'}`;
-  ui.sound.textContent = `Sound ${audio.muted ? 'off' : 'on'} (M)`;
+  // Mission counters.
+  ui.shardNum.textContent = String(run.shards);
+  ui.placed.textContent = String(run.placed);
+  ui.time.textContent = formatTime(run.time);
+
+  // The shard compass: an arrow turned toward the nearest shard, and its distance.
+  let bearing = 0;
+  if (run.nearestPos) {
+    const dx = run.nearestPos.x + 0.5 - player.body.x;
+    const dz = run.nearestPos.z + 0.5 - player.body.z;
+    const wanted = Math.atan2(-dx, -dz);
+    let relative = wanted - player.look.yaw;
+    while (relative > Math.PI) relative -= Math.PI * 2;
+    while (relative < -Math.PI) relative += Math.PI * 2;
+    bearing = -relative;
+  }
+  ui.compassArrow.style.transform = `rotate(${(bearing * 180 / Math.PI).toFixed(1)}deg)`;
+  ui.compassDist.textContent = Number.isFinite(run.nearest) ? `${Math.round(run.nearest)} m` : 'ALL FOUND';
+  ui.compassDist.style.color = Number.isFinite(run.nearest) && run.nearest < 9 ? '#ffd479' : '#c8f6ff';
+
+  // Isle integrity.
+  const integrity = Math.max(0, Math.min(100, playing || paused ? currentIntegrity() : run.integrity));
+  ui.integrityPct.textContent = `${integrity.toFixed(1)}%`;
+  ui.integrityFill.style.width = `${integrity.toFixed(1)}%`;
+  ui.integrityFill.classList.toggle('low', integrity < 60);
+
+  // The rim meter: how long until the next shed.
+  const progress = Math.max(0, Math.min(1, game.world.erodeClock / ERODE_EVERY));
+  ui.rimFill.style.right = `${(100 - progress * 100).toFixed(1)}%`;
+  ui.rimTime.textContent = `${Math.max(0, ERODE_EVERY - game.world.erodeClock).toFixed(1)}s`;
+  ui.rim.classList.toggle('soon', progress > 0.72);
+
+  // Wren, and the sound toggle.
+  const line = wrenLine(run);
+  if (ui.commsLine.textContent !== line) ui.commsLine.textContent = line;
+  ui.sound.innerHTML = `Sound <b>${audio.muted ? 'off' : 'on'}</b> · M`;
+  ui.sound.classList.toggle('off', audio.muted);
 
   for (let i = 0; i < slots.length; i += 1) {
     const count = run.inventory[HOTBAR[i]] ?? 0;
@@ -95,15 +205,33 @@ function updateOverlay() {
     slots[i].root.classList.toggle('empty', count <= 0);
   }
 
-  const showToast = run.message.length > 0 && run.time - run.messageAt < TOAST_SECONDS;
-  ui.toast.textContent = showToast ? run.message : '';
-  ui.toast.classList.toggle('hidden', !showToast);
+  updateCallouts(run);
 
   if (run.mode === MODE_WON) {
-    ui.wonTime.textContent = `Time ${formatTime(run.time)}`;
-    ui.wonBest.textContent = best > 0 ? `Best ${formatTime(best)}` : 'Best —';
+    ui.wonShards.textContent = `${run.shards} / ${SHARD_TOTAL}`;
+    ui.wonTime.textContent = formatTime(run.time);
+    ui.wonPlaced.textContent = String(run.placed);
+    ui.wonBest.textContent = best > 0 ? formatTime(best) : '—';
   }
-  if (run.mode === MODE_LOST) ui.lostCause.textContent = run.cause || 'You fell into the void';
+  if (run.mode === MODE_LOST) {
+    ui.lostCause.textContent = run.cause || 'You fell into the void';
+    ui.lostShards.textContent = `${run.shards} / ${SHARD_TOTAL}`;
+    ui.lostTime.textContent = formatTime(run.time);
+    ui.lostPlaced.textContent = String(run.placed);
+    ui.lostBest.textContent = best > 0 ? formatTime(best) : '—';
+  }
+  if (ended && run.best > 0) best = Math.max(best, Math.floor(run.best));
+}
+
+/** The isle's live integrity, refreshed on a slow clock so the panel does not scan every frame. */
+let integrityAt = -1;
+function currentIntegrity() {
+  const { run } = game;
+  if (run.tick !== integrityAt) {
+    integrityAt = run.tick ?? 0;
+    run.integrity = game.world.integrity();
+  }
+  return run.integrity;
 }
 
 function runShot(name) {
@@ -114,8 +242,8 @@ function runShot(name) {
       const b = game.events.shift();
       view.burst(b.x, b.y, b.z, b.id);
     }
-    updateOverlay();
     view.draw(game, STEP);
+    updateOverlay();
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -164,6 +292,12 @@ function runGame() {
     const elapsed = Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
     accumulator += elapsed;
+
+    // The title screen is not idle: the isle keeps shedding its rim behind the name.
+    if (game.run.mode === MODE_TITLE && game.world.sheds < 26) {
+      const erosion = game.world.erode(elapsed);
+      if (erosion) for (const b of erosion.removed) view.burst(b.x + 0.5, b.y + 0.5, b.z + 0.5, b.id);
+    }
 
     // The pointer lock is the run's start and pause button: taking it starts a fresh run from the
     // title or ends a pause, and losing it pauses a run in progress.
@@ -218,8 +352,8 @@ function runGame() {
       const b = game.events.shift();
       view.burst(b.x, b.y, b.z, b.id);
     }
-    updateOverlay();
     view.draw(game, elapsed);
+    updateOverlay();
   }
 
   document.addEventListener('visibilitychange', () => {

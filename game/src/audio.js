@@ -1,13 +1,27 @@
 // Every sound of the isle is made in code with the Web Audio API: short filtered bursts and quiet
-// tones for digging, placing and falling blocks, a bright chime for a sky shard, and a small jingle or
-// a falling tone on the end screens. Nothing is loaded, so the game stays one offline folder.
+// tones for digging, placing and falling blocks, a bright chime for a sky shard, a small jingle or a
+// falling tone on the end screens, and a slow four-chord backsong under all of it (B toggles it).
+// Nothing is loaded, so the game stays one offline folder.
 const MASTER_GAIN = 0.2;
+/** Slow, warm chords under the game: the isle's own weather. */
+const CHORDS = [
+  [146.83, 220.0, 293.66, 349.23],
+  [130.81, 196.0, 261.63, 329.63],
+  [174.61, 261.63, 349.23, 440.0],
+  [110.0, 164.81, 220.0, 329.63],
+];
+const CHORD_SECONDS = 8;
 
 export function createAudio() {
   let ctx = null;
   let master = null;
   let noise = null;
   let muted = false;
+  let musicOn = true;
+  let musicGain = null;
+  let musicTimer = null;
+  let musicNextAt = 0;
+  let chordStep = 0;
 
   function context() {
     if (ctx) return ctx;
@@ -32,6 +46,99 @@ export function createAudio() {
   function unlock() {
     const c = context();
     if (c && c.state === 'suspended') c.resume().catch(() => {});
+  }
+
+  /** The bus the backsong plays through, so it can fade on its own. */
+  function musicBus(c) {
+    if (!musicGain) {
+      musicGain = c.createGain();
+      musicGain.gain.value = 0;
+      musicGain.connect(master);
+    }
+    return musicGain;
+  }
+
+  /** One slow pad chord: detuned voices, a soft lowpass and a bell an octave or two above. */
+  function playChord(c, at, length) {
+    const bus = musicBus(c);
+    const chord = CHORDS[chordStep % CHORDS.length];
+    chordStep += 1;
+    chord.forEach((freq, i) => {
+      for (const detune of [-7, 7]) {
+        const osc = c.createOscillator();
+        const filter = c.createBiquadFilter();
+        const g = c.createGain();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        osc.frequency.value = freq;
+        osc.detune.value = detune;
+        filter.type = 'lowpass';
+        filter.frequency.value = 680 + i * 190;
+        filter.Q.value = 0.7;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(i === 0 ? 0.05 : 0.027, at + length * 0.4);
+        g.gain.linearRampToValueAtTime(0.0001, at + length + 0.6);
+        osc.connect(filter).connect(g).connect(bus);
+        osc.start(at);
+        osc.stop(at + length + 0.7);
+      }
+    });
+    if (chordStep % 2 === 1) {
+      const bell = c.createOscillator();
+      const g = c.createGain();
+      bell.type = 'sine';
+      bell.frequency.value = chord[2] * 2;
+      g.gain.setValueAtTime(0.0001, at + 1.2);
+      g.gain.exponentialRampToValueAtTime(0.045, at + 1.6);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 5.4);
+      bell.connect(g).connect(bus);
+      bell.start(at + 1.2);
+      bell.stop(at + 5.6);
+    }
+  }
+
+  /** Schedule the next chord a little ahead, then wait for it. */
+  function scheduleMusic() {
+    musicTimer = null;
+    const c = context();
+    if (!c || !musicOn) return;
+    const at = Math.max(c.currentTime + 0.2, musicNextAt);
+    playChord(c, at, CHORD_SECONDS);
+    musicNextAt = at + CHORD_SECONDS;
+    const wait = Math.max(250, (musicNextAt - c.currentTime - 1.6) * 1000);
+    musicTimer = setTimeout(scheduleMusic, wait);
+  }
+
+  /** Begin the backsong; safe to call on every click. */
+  function startMusic() {
+    const c = context();
+    if (!c) return;
+    const go = () => {
+      if (musicGain) musicGain.gain.setTargetAtTime(musicOn ? 1 : 0, c.currentTime, 0.8);
+      if (musicOn && !musicTimer) {
+        musicNextAt = Math.max(musicNextAt, c.currentTime + 0.2);
+        scheduleMusic();
+      }
+    };
+    if (c.state === 'suspended') c.resume().then(go).catch(() => {});
+    else go();
+  }
+
+  /** Turn the backsong on or off without touching the effects. */
+  function toggleMusic() {
+    musicOn = !musicOn;
+    const c = context();
+    if (!c) return musicOn;
+    if (musicGain) musicGain.gain.setTargetAtTime(musicOn ? 1 : 0, c.currentTime, 0.35);
+    if (musicOn) {
+      if (!musicTimer) {
+        musicNextAt = Math.max(musicNextAt, c.currentTime);
+        scheduleMusic();
+      }
+    } else if (musicTimer) {
+      clearTimeout(musicTimer);
+      musicTimer = null;
+    }
+    return musicOn;
   }
 
   function toggleMute() {
@@ -126,7 +233,12 @@ export function createAudio() {
     get muted() {
       return muted;
     },
+    get musicOn() {
+      return musicOn;
+    },
     unlock,
+    startMusic,
+    toggleMusic,
     toggleMute,
     dig,
     place,

@@ -29,14 +29,33 @@
     padding: 24px;
     text-align: center;
   }
-  #title { background: radial-gradient(ellipse at 50% 42%, rgba(8, 14, 28, 0.02), rgba(5, 9, 18, 0.55)); }
+  #title {
+    justify-content: flex-end;
+    padding-bottom: clamp(20px, 6vh, 64px);
+    background: radial-gradient(ellipse at 50% 42%, rgba(8, 14, 28, 0.02), rgba(5, 9, 18, 0.45));
+  }
   #title::before {
     content: "";
     position: absolute;
     inset: 0;
-    background: radial-gradient(ellipse 58% 30% at 50% 46%, rgba(4, 8, 16, 0.62), rgba(4, 8, 16, 0.18) 62%, transparent 78%);
+    background: radial-gradient(ellipse 70% 52% at 50% 50%, rgba(4, 8, 16, 0.5), transparent 76%);
   }
-  #title > * { position: relative; z-index: 1; }
+  /* One soft dark card behind the whole title block, so every line reads over the bright isle. */
+  .title-card {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    max-width: min(760px, 88vw);
+    padding: clamp(20px, 3.4vw, 40px) clamp(24px, 4.4vw, 56px);
+    border: 1px solid rgba(160, 220, 255, 0.16);
+    border-radius: 22px;
+    background: radial-gradient(ellipse 120% 120% at 50% 0%, rgba(9, 17, 32, 0.82), rgba(5, 9, 18, 0.72));
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(190, 232, 255, 0.09);
+    backdrop-filter: blur(9px);
+  }
   #won, #lost { background: linear-gradient(180deg, rgba(4, 8, 16, 0.28), rgba(4, 8, 16, 0.62)); }
   #pause { background: rgba(5, 9, 18, 0.45); }
   h1 {
@@ -80,7 +99,7 @@
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
   }
   #title .action { animation: pulse 1.8s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: 0.45; } }
+  @keyframes pulse { 50% { opacity: 0.62; } }
 
   /* ---------------------------------------------------------------- HUD */
   #hud { position: absolute; inset: 0; }
@@ -421,10 +440,12 @@
 <canvas id="game" aria-label="SKYFALL ISLE: a floating voxel isle sheds its rim while you dig for twelve sky shards"></canvas>
 <div id="ui">
   <section id="title" class="screen">
-    <h1>SKYFALL ISLE</h1>
-    <p class="tagline">The isle is shedding its rim — recover the 12 sky shards before you fall</p>
-    <p id="title-meta">12 shards · rim shed every 2.4s · one void below</p>
-    <p class="action">Click to play</p>
+    <div class="title-card">
+      <h1>SKYFALL ISLE</h1>
+      <p class="tagline">The isle is shedding its rim — recover the 12 sky shards before you fall</p>
+      <p id="title-meta">12 shards · rim shed every 2.4s · one void below</p>
+      <p class="action">Click to play</p>
+    </div>
   </section>
 
   <div id="hud" class="hidden">
@@ -470,7 +491,7 @@
 
     <div id="callouts"></div>
 
-    <div id="sound" class="panel">Sound <b>on</b> · M</div>
+    <div id="sound" class="panel">Music <b id="music-state">on</b> · B &nbsp;·&nbsp; Sound <b id="sound-state">on</b> · M</div>
     <div id="hotbar"></div>
   </div>
 

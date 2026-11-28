@@ -51,6 +51,8 @@ const ui = {
   commsLine: document.getElementById('comms-line'),
   callouts: document.getElementById('callouts'),
   sound: document.getElementById('sound'),
+  musicState: document.getElementById('music-state'),
+  soundState: document.getElementById('sound-state'),
   hotbar: document.getElementById('hotbar'),
   pause: document.getElementById('pause'),
   won: document.getElementById('won'),
@@ -195,7 +197,8 @@ function updateOverlay() {
   // Wren, and the sound toggle.
   const line = wrenLine(run);
   if (ui.commsLine.textContent !== line) ui.commsLine.textContent = line;
-  ui.sound.innerHTML = `Sound <b>${audio.muted ? 'off' : 'on'}</b> · M`;
+  ui.musicState.textContent = audio.musicOn ? 'on' : 'off';
+  ui.soundState.textContent = audio.muted ? 'off' : 'on';
   ui.sound.classList.toggle('off', audio.muted);
 
   for (let i = 0; i < slots.length; i += 1) {
@@ -276,6 +279,7 @@ function runGame() {
 
   canvas.addEventListener('click', () => {
     audio.unlock();
+    audio.startMusic();
     if (!input.locked) {
       input.requestLock();
       return;
@@ -284,7 +288,9 @@ function runGame() {
   });
 
   window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyM' && !event.repeat) audio.toggleMute();
+    if (event.repeat) return;
+    if (event.code === 'KeyM') audio.toggleMute();
+    else if (event.code === 'KeyB') audio.toggleMusic();
   });
 
   function frame(now) {

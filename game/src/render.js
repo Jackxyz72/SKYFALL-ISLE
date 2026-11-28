@@ -75,13 +75,54 @@ function satellite(materials, scale) {
   return group;
 }
 
+/** A soft round puff on a canvas: the only thing a cloud is made of. */
+function makePuffTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  gradient.addColorStop(0.42, 'rgba(252, 254, 255, 0.95)');
+  gradient.addColorStop(0.7, 'rgba(240, 247, 255, 0.6)');
+  gradient.addColorStop(1, 'rgba(234, 243, 255, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** A cloud: overlapping round white puffs, higher in the middle, so it reads as vapour, not a slab. */
+function cloudCluster(material, scale) {
+  const group = new THREE.Group();
+  const puffs = [
+    [0, 0.9, 0, 19],
+    [-9, 0.3, 0.6, 14],
+    [9.5, 0.4, -0.5, 13],
+    [-4, 3.4, -0.8, 12],
+    [4.5, 3.1, 0.7, 11],
+    [-13, -1.1, 0, 10],
+    [13.5, -1.3, 0.4, 9],
+    [0, 5.2, 0, 8.5],
+  ];
+  for (const [x, y, z, size] of puffs) {
+    const sprite = new THREE.Sprite(material);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(size, size * 0.82, 1);
+    group.add(sprite);
+  }
+  group.scale.setScalar(scale);
+  return group;
+}
+
 /** The backdrop: satellite isles drifting on both sides and clouds above and below the hero isle. */
 function addBackdrop(scene) {
   const rock = new THREE.MeshBasicMaterial({ color: 0x5c6d86, fog: true });
   const darkRock = new THREE.MeshBasicMaterial({ color: 0x46536a, fog: true });
   const turf = new THREE.MeshBasicMaterial({ color: 0x4f9a3a, fog: true });
-  const cloud = new THREE.MeshBasicMaterial({ color: 0xdde8f6, fog: true, transparent: true, opacity: 0.9 });
-  const materials = { rock, darkRock, turf, cloud };
+  const materials = { rock, darkRock, turf };
 
   const farIsles = [
     { at: [-78, 6, -58], scale: 1.45, dark: true },
@@ -100,22 +141,31 @@ function addBackdrop(scene) {
     scene.add(pile);
   }
 
+  const puff = new THREE.SpriteMaterial({
+    map: makePuffTexture(), color: 0xffffff, transparent: true, opacity: 0.94,
+    depthWrite: false, fog: true,
+  });
+  // Two decks of fat white cloud: a bright one overhead, a deeper one under the isle, plus a few
+  // drifting far out on the horizon so the void has weather in it.
   const clouds = [
-    [-40, 34, -30], [30, 40, -50], [70, 30, 10], [-70, 38, 40], [10, 46, 70], [96, 42, 66],
-    [-24, 44, 12], [52, 36, 34],
-    [-30, -26, -18], [26, -30, -36], [-48, -34, 26], [58, -24, 44], [8, -38, 4], [-12, -20, 54],
+    [-46, 33, -34, 1.25], [34, 39, -52, 1.1], [74, 29, 14, 1.3], [-72, 36, 44, 1.15],
+    [12, 45, 72, 1.2], [98, 40, 68, 1.35], [-26, 42, 16, 1.0], [54, 34, 38, 1.05],
+    [-34, -25, -20, 1.3], [30, -29, -40, 1.2], [-52, -33, 30, 1.35], [62, -23, 48, 1.25],
+    [10, -36, 6, 1.4], [-14, -19, 58, 1.15], [86, 6, -10, 0.9], [-88, 12, 8, 0.85],
   ];
-  for (const [x, y, z] of clouds) {
-    const boxes = [
-      [0, 0, 0, 14, 2.4, 9],
-      [5, 1.2, 2, 9, 2, 7],
-      [-6, 0.8, -2, 8, 1.8, 8],
-      [1, 2.2, -1, 7, 1.4, 6],
-    ];
-    const pile = blockPile(cloud, boxes, 0.15);
-    pile.position.set(x, y, z);
-    scene.add(pile);
+  const drifting = [];
+  for (const [x, y, z, scale] of clouds) {
+    const cluster = cloudCluster(puff, scale);
+    cluster.position.set(x, y, z);
+    cluster.rotation.y = Math.random() * Math.PI;
+    scene.add(cluster);
+    drifting.push({ cluster, x0: x, speed: 0.35 + scale * 0.2, phase: Math.random() * 6.28 });
   }
+  return function updateClouds(clock) {
+    for (const c of drifting) {
+      c.cluster.position.x = c.x0 + Math.sin(clock * 0.05 * c.speed + c.phase) * 5;
+    }
+  };
 }
 
 /** A flock of birds circling the isle, wings beating: small dark chevrons against the sky. */
@@ -209,10 +259,13 @@ function addShardBeacons(scene) {
       const pulse = 1 + Math.sin(clock * 2.4 + p.x) * 0.12;
       marker.crystal.scale.setScalar(isNear ? 1.5 * pulse : 0.62 * pulse);
       marker.crystal.material.color.setHex(isNear ? 0xd6feff : 0x8fe9f7);
-      const height = isNear ? 42 : 9;
-      marker.beam.scale.set(isNear ? 1.4 : 0.6, height, isNear ? 1.4 : 0.6);
+      // One tall beacon marks the shard to chase; every other shard is a small crystal and ring.
+      // The title keeps its single beacon shorter so it burns inside the close frame.
+      const height = run.mode === MODE_TITLE ? 7 : 42;
+      marker.beam.visible = isNear;
+      marker.beam.scale.set(1.4, height, 1.4);
       marker.beam.position.set(p.x + 0.5, hover + height / 2, p.z + 0.5);
-      marker.beamMaterial.opacity = isNear ? 0.4 : 0.05;
+      marker.beamMaterial.opacity = 0.4;
       marker.ring.position.set(p.x + 0.5, top + 0.06, p.z + 0.5);
       marker.ring.scale.setScalar((isNear ? 1.2 : 0.7) * pulse);
       marker.ringMaterial.opacity = isNear ? 0.5 : 0.16;
@@ -355,13 +408,16 @@ export function createView(canvas) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(FOG_COLOR, 52, 210);
   addSky(scene);
-  addBackdrop(scene);
+  const updateClouds = addBackdrop(scene);
   const updateBirds = addBirds(scene);
   const updateBeacons = addShardBeacons(scene);
   const updateWaterfall = addWaterfall(scene);
   const updateDebris = addDebris(scene);
 
-  const camera = new THREE.PerspectiveCamera(74, 16 / 9, 0.06, 620);
+  const PLAY_FOV = 74;
+  /** A tighter lens on the title keeps the whole hero isle large in the frame. */
+  const TITLE_FOV = 56;
+  const camera = new THREE.PerspectiveCamera(PLAY_FOV, 16 / 9, 0.06, 620);
   camera.rotation.order = 'YXZ';
 
   const atlas = new THREE.CanvasTexture(createAtlasCanvas());
@@ -501,19 +557,29 @@ export function createView(canvas) {
     const { world, player, run } = game;
     sync(world);
     stepDust(dt);
+    updateClouds(clock);
     updateBirds(dt, clock);
     updateWaterfall(world, clock);
     updateDebris(world, dt, clock);
     updateBeacons(world, run, clock, dt);
 
     if (run.mode === MODE_TITLE) {
-      // The title screen holds the hero isle large and low in the frame so the name sits on its rim.
+      // A long, close shot of the hero isle: outside the rim, above it, so it fills the frame while
+      // its shedding edge stays visible below the title card.
+      if (camera.fov !== TITLE_FOV) {
+        camera.fov = TITLE_FOV;
+        camera.updateProjectionMatrix();
+      }
       const angle = (run.titleAngle ?? 0.7) + clock * 0.03;
-      const radius = 34;
+      const radius = 33;
       const center = WORLD_SIZE / 2;
       camera.position.set(center + Math.cos(angle) * radius, 27, center + Math.sin(angle) * radius);
-      camera.lookAt(center, 12.5, center);
+      camera.lookAt(center, 12, center);
     } else {
+      if (camera.fov !== PLAY_FOV) {
+        camera.fov = PLAY_FOV;
+        camera.updateProjectionMatrix();
+      }
       const eye = player.eye();
       const bob = run.mode === 'play' ? Math.sin(player.body.walked * 2.6) * 0.035 : 0;
       camera.position.set(eye.x, eye.y + bob, eye.z);

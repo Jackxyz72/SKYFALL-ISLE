@@ -92,26 +92,32 @@ function carveBite(game, spot, ux, uz) {
   return anchor;
 }
 
-/** Stage the title: several rims shed, the camera low and close, a beacon on the near side. */
+/** Stage the title: several rims shed, the camera close on the hero isle, one beacon on the near side. */
 function stageTitle(game) {
   game.run.mode = MODE_TITLE;
   game.run.titleAngle = 2.15;
   for (let i = 0; i < 5; i += 1) shedOnce(game);
   const center = game.world.size / 2;
   const angle = game.run.titleAngle;
-  const camX = center + Math.cos(angle) * 34;
-  const camZ = center + Math.sin(angle) * 34;
-  // Light the beacon of the shard nearest the camera, so one shines into the frame.
+  // Light one shard on the camera-facing side, far enough back that its beacon reads as a column
+  // rather than a wall of light against the lens, and close enough to stay inside the frame.
+  const dirX = Math.cos(angle);
+  const dirZ = Math.sin(angle);
   let pick = null;
   let best = Infinity;
   for (const p of game.world.pendingShards()) {
-    const d = Math.hypot(p.x - camX, p.z - camZ);
-    if (d < best) {
-      best = d;
+    const dx = p.x + 0.5 - center;
+    const dz = p.z + 0.5 - center;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 9) continue;
+    if ((dx * dirX + dz * dirZ) / dist < 0.35) continue;
+    const score = Math.abs(dist - 14);
+    if (score < best) {
+      best = score;
       pick = p;
     }
   }
-  game.run.nearestPos = pick;
+  game.run.nearestPos = pick ?? game.world.pendingShards()[0] ?? null;
   game.world.erodeClock = 1.1;
 }
 

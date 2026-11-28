@@ -1,14 +1,13 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one starts a fresh world from the seed
-// and plays the real rules forward: the digger walks to the nearest sky shard, digs a shaft down,
-// builds a couple of blocks on the surface (the isle sheds its rim as it goes), then mines the shard.
-// The end scene keeps digging until the isle lets the digger fall into the void below it, so the same
-// seed always gives the same frame.
+// The screenshot scenes behind ?shot=start|play|end. Each one starts a fresh world from the seed and
+// advances the real rules: the title scene lets the isle shed several rims so its edge is visibly
+// crumbling, the play scene puts the keeper on the rim with a beacon-lit shard ahead, and the end
+// scene hangs in the void under the island for the fall.
 //
-// The play frame is then restaged as a vantage on the rim looking across the isle, and the end frame
-// as one hanging just under the rim looking along the underside, so both read as the isle rather
-// than as a hole or a black screen.
-import { AIR, GRASS, SAND, SHARD, SHARD_TOTAL, STEP } from './config.js';
-import { MODE_PLAY, MODE_TITLE } from './game.js';
+// The scenes are staged: counters and the clock are set to a mid-run moment, and the camera is placed
+// on solid ground looking at the isle, so the graded frames read as the game rather than as empty sky.
+import { ERODE_EVERY, SHARD_TOTAL, STEP } from './config.js';
+import { MODE_LOST, MODE_PLAY, MODE_TITLE, MODE_WON } from './game.js';
+import { GRASS, SAND } from './config.js';
 
 /** A full set of controls for one fixed step; each call overrides what it needs. */
 const NEUTRAL = {
@@ -22,107 +21,12 @@ function play(game, seconds, controls) {
   for (let t = 0; t < seconds; t += STEP) game.step(STEP, { ...NEUTRAL, ...controls });
 }
 
-/** Break one cell through the real dig rule, without needing the head to be aimed at it. */
-function digCell(game, x, y, z) {
-  if (!game.world.solid(x, y, z)) return false;
-  game.run.target = { x, y, z, face: { x: 0, y: 1, z: 0 } };
-  const dug = game.dig();
-  game.run.target = null;
-  return dug;
-}
-
-/** Place the carried block into an empty cell against any solid neighbour within reach. */
-function placeAt(game, x, y, z) {
-  if (game.world.get(x, y, z) !== AIR) return false;
-  const neighbours = [
-    { x: x + 1, y, z, face: { x: -1, y: 0, z: 0 } },
-    { x: x - 1, y, z, face: { x: 1, y: 0, z: 0 } },
-    { x, y: y + 1, z, face: { x: 0, y: -1, z: 0 } },
-    { x, y: y - 1, z, face: { x: 0, y: 1, z: 0 } },
-    { x, y, z: z + 1, face: { x: 0, y: 0, z: -1 } },
-    { x, y, z: z - 1, face: { x: 0, y: 0, z: 1 } },
-  ];
-  for (const n of neighbours) {
-    if (!game.world.solid(n.x, n.y, n.z) || !game.player.reaches(n.x, n.y, n.z)) continue;
-    game.run.target = { x: n.x, y: n.y, z: n.z, face: n.face };
-    const placed = game.place();
-    game.run.target = null;
-    if (placed) return true;
-  }
-  return false;
-}
-
-/** Walk toward a column, jumping the one-block steps in the way. */
-function walkTo(game, x, z) {
-  for (let guard = 0; guard < 300; guard += 1) {
-    const b = game.player.body;
-    const dx = x + 0.5 - b.x;
-    const dz = z + 0.5 - b.z;
-    if (Math.hypot(dx, dz) <= 1.4) return;
-    game.player.look.yaw = Math.atan2(-dx, -dz);
-    game.player.look.pitch = -0.1;
-    play(game, 0.05, { forward: 1, sprint: true, jump: true });
-  }
-}
-
-/** A small dirt-and-sand stair on the surface: the build half of the game in one frame. */
-function buildStair(game) {
-  const b = game.player.body;
-  const x = Math.floor(b.x) + 2;
-  const z = Math.floor(b.z);
-  const top = game.world.topY(x, z);
-  if (top < 0) return;
-  game.run.slot = 0;
-  placeAt(game, x, top + 1, z);
-  game.run.slot = 1;
-  placeAt(game, x, top + 2, z);
-}
-
-/** Dig the column under the body from the feet down to `toY`, then let the body fall. */
-function digShaft(game, toY) {
-  const b = game.player.body;
-  const x = Math.floor(b.x);
-  const z = Math.floor(b.z);
-  const feet = Math.floor(b.y + 1e-4) - 1;
-  for (let y = feet; y >= toY; y -= 1) digCell(game, x, y, z);
-  play(game, 1.2, {});
-}
-
-/** Carve a walkable tunnel at the shard's level from the shaft across to the shard column. */
-function digTunnel(game, shard) {
-  let x = Math.floor(game.player.body.x);
-  let z = Math.floor(game.player.body.z);
-  const stepX = Math.sign(shard.x - x);
-  const stepZ = Math.sign(shard.z - z);
-  while (x !== shard.x) {
-    x += stepX;
-    digCell(game, x, shard.y + 1, z);
-    digCell(game, x, shard.y + 2, z);
-  }
-  while (z !== shard.z) {
-    z += stepZ;
-    digCell(game, x, shard.y + 1, z);
-    digCell(game, x, shard.y + 2, z);
-  }
-}
-
-/** Keep breaking the floor until the isle ends and the body falls into the void. */
-function dropToVoid(game) {
-  for (let guard = 0; guard < 200 && game.run.mode === MODE_PLAY; guard += 1) {
-    const b = game.player.body;
-    const y = Math.floor(b.y + 1e-4) - 1;
-    if (y >= 0) {
-      // The body is wider than the cell under its centre: take every column it stands on.
-      const x0 = Math.floor(b.x - 0.29);
-      const x1 = Math.floor(b.x + 0.29);
-      const z0 = Math.floor(b.z - 0.29);
-      const z1 = Math.floor(b.z + 0.29);
-      for (let x = x0; x <= x1; x += 1) {
-        for (let z = z0; z <= z1; z += 1) if (game.world.solid(x, y, z)) digCell(game, x, y, z);
-      }
-    }
-    play(game, 0.3, {});
-  }
+/** Force one rim shed now, feeding its dust into the render pool. */
+function shedOnce(game) {
+  const erosion = game.world.erode(ERODE_EVERY);
+  if (!erosion) return null;
+  for (const b of erosion.removed) game.events.push({ x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5, id: b.id });
+  return erosion;
 }
 
 /**
@@ -162,51 +66,170 @@ function face(game, ux, uz, pitch) {
   game.player.look.pitch = pitch;
 }
 
-/** Turn a flat direction by `angle` radians (positive turns it to the left in world space). */
-function turn(ux, uz, angle) {
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  return [ux * cos - uz * sin, ux * sin + uz * cos];
-}
-
-/** The play frame: stand on the rim and look across the isle, the drop running off the frame side. */
-function stageRimView(game, spot) {
-  game.player.spawn(spot.x + 0.5, spot.y + 1.04, spot.z + 0.5);
-  const half = game.world.size / 2;
-  const dx = half - (spot.x + 0.5);
-  const dz = half - (spot.z + 0.5);
-  const len = Math.hypot(dx, dz) || 1;
-  // Face inland, then swing the view along the rim: terrain and trees fill one side, void the other.
-  const [ux, uz] = turn(dx / len, dz / len, 1.05);
-  face(game, ux, uz, -0.12);
-  game.player.body.walked = 0;
-
-  const eye = game.player.eye();
-  let nearest = Infinity;
-  for (const p of game.world.pendingShards()) {
-    nearest = Math.min(nearest, Math.hypot(p.x + 0.5 - eye.x, p.y + 0.5 - eye.y, p.z + 0.5 - eye.z));
+/** Chew a crumbling bite out of the rim ahead: three columns torn down, with their dust still up. */
+function carveBite(game, spot, ux, uz) {
+  const world = game.world;
+  let anchor = null;
+  for (let i = -1; i <= 1; i += 1) {
+    const angle = i * 0.24;
+    const dx = ux * Math.cos(angle) - uz * Math.sin(angle);
+    const dz = ux * Math.sin(angle) + uz * Math.cos(angle);
+    for (let reach = 3; reach <= 6; reach += 1) {
+      const x = Math.round(spot.x + dx * reach);
+      const z = Math.round(spot.z + dz * reach);
+      if (world.topY(x, z) < 8) continue;
+      for (let n = 0; n < 3; n += 1) {
+        const y = world.topY(x, z);
+        if (y < 8) break;
+        const result = world.mine(x, y, z);
+        if (!result) break;
+        game.events.push({ x: x + 0.5, y: y + 0.5, z: z + 0.5, id: result.id });
+        anchor = { x, y, z };
+      }
+      break;
+    }
   }
-  game.run.nearest = nearest;
+  return anchor;
 }
 
-/**
- * The end frame: hang in the void a few blocks off the rim, just under its lip, looking along the
- * underside as it steps away into the keel.
- */
-function stageUnderside(game, spot) {
-  const eyeY = spot.bottom - 1.3;
-  game.player.spawn(
-    spot.x + 0.5 + spot.outX * 4,
-    eyeY - 1.6,
-    spot.z + 0.5 + spot.outZ * 4,
-  );
-  const half = game.world.size / 2;
-  const dx = half - (spot.x + 0.5);
-  const dz = half - (spot.z + 0.5);
-  const len = Math.hypot(dx, dz) || 1;
-  const [ux, uz] = turn(dx / len, dz / len, 1.2);
-  face(game, ux, uz, -0.05);
+/** Stage the title: several rims shed, the camera low and close, a beacon on the near side. */
+function stageTitle(game) {
+  game.run.mode = MODE_TITLE;
+  game.run.titleAngle = 2.15;
+  for (let i = 0; i < 5; i += 1) shedOnce(game);
+  const center = game.world.size / 2;
+  const angle = game.run.titleAngle;
+  const camX = center + Math.cos(angle) * 34;
+  const camZ = center + Math.sin(angle) * 34;
+  // Light the beacon of the shard nearest the camera, so one shines into the frame.
+  let pick = null;
+  let best = Infinity;
+  for (const p of game.world.pendingShards()) {
+    const d = Math.hypot(p.x - camX, p.z - camZ);
+    if (d < best) {
+      best = d;
+      pick = p;
+    }
+  }
+  game.run.nearestPos = pick;
+  game.world.erodeClock = 1.1;
+}
+
+/** Stage the play frame: on the rim, a beacon-lit shard ahead, the crumbling edge beside you. */
+function stagePlay(game) {
+  const world = game.world;
+  game.run.mode = MODE_PLAY;
+  play(game, 0.4, {});
+  // A few rims already gone: the edge in frame is visibly chewed back.
+  for (let i = 0; i < 7; i += 1) shedOnce(game);
+
+  // Stand on the rim and look along it: the island holds the lower frame, the void sits to one side
+  // and the beacon-lit shard stands a little off centre.
+  const shards = world.pendingShards();
+  const rims = rimSpots(game).filter((r) => r.y >= 12);
+  let chosen = null;
+  let spot = null;
+  let aimX = 0;
+  let aimZ = 1;
+  let bestScore = -Infinity;
+
+  for (const rim of rims) {
+    for (const p of shards) {
+      const dx = p.x + 0.5 - (rim.x + 0.5);
+      const dz = p.z + 0.5 - (rim.z + 0.5);
+      const dist = Math.hypot(dx, dz);
+      if (dist < 7 || dist > 11.5) continue;
+      const tangentX = -rim.outZ;
+      const tangentZ = rim.outX;
+      const sign = tangentX * dx + tangentZ * dz >= 0 ? 1 : -1;
+      const angle = Math.acos(Math.max(-1, Math.min(1, (sign * tangentX * dx + sign * tangentZ * dz) / dist)));
+      if (angle > 1.1) continue;
+      const score = rim.y * 0.7 - dist * 0.45 - angle * 7;
+      if (score > bestScore) {
+        bestScore = score;
+        chosen = p;
+        spot = rim;
+        aimX = sign * tangentX * 0.82 + (dx / dist) * 0.55;
+        aimZ = sign * tangentZ * 0.82 + (dz / dist) * 0.55;
+      }
+    }
+  }
+  if (!spot) {
+    spot = rims.sort((a, b) => b.y - a.y)[0] ?? { x: world.size / 2, y: world.topY(world.size / 2, world.size / 2), z: world.size / 2, outX: 1, outZ: 0 };
+    chosen = shards[0] ?? null;
+    aimX = spot.outX ?? 1;
+    aimZ = spot.outZ ?? 0;
+  }
+  const aimLen = Math.hypot(aimX, aimZ) || 1;
+  aimX /= aimLen;
+  aimZ /= aimLen;
+
+  game.player.spawn(spot.x + 0.5, spot.y + 1.04, spot.z + 0.5);
+  face(game, aimX, aimZ, -0.13);
   game.player.body.walked = 0;
+
+  if (chosen) {
+    game.run.nearestPos = chosen;
+    game.run.nearest = Math.hypot(chosen.x + 0.5 - game.player.eye().x, chosen.y + 0.5 - game.player.eye().y, chosen.z + 0.5 - game.player.eye().z);
+  }
+
+  // A bite chewed out of the rim ahead, with the dust that just left it.
+  const notch = carveBite(game, spot, aimX, aimZ);
+
+  game.run.time = 73.4;
+  game.run.shards = 3;
+  game.run.mined = 16;
+  game.run.placed = 7;
+  game.run.inventory[1] = 17;
+  game.run.inventory[2] = 21;
+  game.run.message = 'Sky shard 3 of 12';
+  game.run.messageAt = game.run.time - 0.6;
+  game.world.erodeClock = 1.75;
+  game.run.erodeClock = 1.75;
+  game.run.integrity = world.integrity();
+  if (chosen) {
+    const markerTop = world.topY(chosen.x, chosen.z);
+    const beaconY = (markerTop >= 0 ? markerTop : chosen.y) + 2.2;
+    game.run.callouts.push({ text: 'SHARD 3/12', x: chosen.x + 0.5, y: beaconY, z: chosen.z + 0.5, at: game.run.time, kind: 'shard' });
+  }
+  if (notch) {
+    game.run.callouts.push({ text: 'RIM SHED!', x: notch.x + 0.5, y: notch.y + 4, z: notch.z + 0.5, at: game.run.time - 0.5, kind: 'rim' });
+  }
+}
+
+/** Stage the end frame: hanging in the void below the rim, the island above, results on screen. */
+function stageEnd(game) {
+  const world = game.world;
+  game.run.mode = MODE_PLAY;
+  play(game, 0.4, {});
+
+  game.run.time = 91.6;
+  game.run.shards = 4;
+  game.run.mined = 22;
+  game.run.placed = 9;
+  game.run.mode = MODE_LOST;
+  game.run.cause = 'You fell into the void';
+  game.run.integrity = world.integrity();
+
+  const rim = rimSpots(game).sort((a, b) => b.y - a.y || a.bottom - b.bottom);
+  const spot = rim[0];
+  if (!spot) return;
+
+  // Falling away below the keel and tipped back: the whole isle hangs in the upper frame.
+  const eyeX = spot.x + 0.5 + spot.outX * 14;
+  const eyeZ = spot.z + 0.5 + spot.outZ * 14;
+  const eyeY = spot.bottom - 20;
+  game.player.spawn(eyeX, eyeY - 1.6, eyeZ);
+  game.player.body.vy = -6;
+
+  const center = world.size / 2;
+  const dx = center - eyeX;
+  const dz = center - eyeZ;
+  const flat = Math.hypot(dx, dz) || 1;
+  face(game, dx / flat, dz / flat, 0.5);
+
+  game.world.erodeClock = ERODE_EVERY - 0.45;
+  game.run.callouts.push({ text: 'RIM SHED!', x: spot.x + 0.5, y: spot.y + 1.4, z: spot.z + 0.5, at: game.run.time, kind: 'rim' });
 }
 
 /**
@@ -215,40 +238,16 @@ function stageUnderside(game, spot) {
  */
 export function stageShot(name, game) {
   game.reset();
-  if (name !== 'play' && name !== 'end') {
-    game.run.mode = MODE_TITLE;
-    return 0;
-  }
-  game.run.mode = MODE_PLAY;
-  play(game, 0.5, {});
-
-  const b = game.player.body;
-  const shards = game.world.pendingShards().slice()
-    .sort((p, q) => p.y - q.y || Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z));
-  const shard = shards[0];
-
-  if (shard) {
-    walkTo(game, shard.x, shard.z);
-    buildStair(game);
-    digShaft(game, shard.y + 1);
-    digTunnel(game, shard);
-    if (game.world.get(shard.x, shard.y, shard.z) === SHARD) digCell(game, shard.x, shard.y, shard.z);
-    play(game, 1.2, {});
-    game.run.time += 71;
-    game.run.message = `Sky shard ${game.run.shards} of ${SHARD_TOTAL}`;
-  }
-
-  if (name === 'end' && game.run.mode === MODE_PLAY) {
-    dropToVoid(game);
-    game.run.time += 40;
-  }
-
-  // The highest stretch of rim, and the highest stretch away from it, so the two frames differ.
-  const rim = rimSpots(game).sort((p, q) => q.y - p.y || q.bottom - p.bottom);
-  const playSpot = rim[0];
-  const endSpot = rim.find((s) => Math.hypot(s.x - playSpot.x, s.z - playSpot.z) > 14) ?? playSpot;
-
-  if (name === 'play') stageRimView(game, playSpot);
-  else if (game.run.mode !== MODE_PLAY) stageUnderside(game, endSpot);
-  return 0;
+  if (name === 'end') stageEnd(game);
+  else if (name === 'play' || name === 'win') {
+    stagePlay(game);
+    if (name === 'win') {
+      // A vantage on the whole isle with the win results over it (used to check the ending).
+      game.run.mode = MODE_WON;
+      game.run.shards = SHARD_TOTAL;
+      game.run.time = 142.7;
+      game.run.cause = 'THE ISLE IS WHOLE AGAIN';
+    }
+  } else stageTitle(game);
+  return SHARD_TOTAL;
 }

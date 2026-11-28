@@ -3,14 +3,162 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocket Quarry</title>
+<title>SKYFALL ISLE</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; }
   #game { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; touch-action: none; }
+
+  #ui {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #f2f7ff;
+    user-select: none;
+  }
+  .hidden { display: none !important; }
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+  }
+  #title { background: radial-gradient(ellipse at 50% 45%, rgba(8, 14, 28, 0.12), rgba(5, 9, 18, 0.72)); }
+  #won, #lost { background: rgba(5, 9, 18, 0.72); }
+  #pause { background: rgba(5, 9, 18, 0.45); }
+  h1 {
+    margin: 0;
+    font-size: clamp(42px, 8vw, 96px);
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 42px rgba(120, 210, 255, 0.45);
+  }
+  h2 {
+    margin: 0;
+    font-size: clamp(28px, 4.5vw, 54px);
+    letter-spacing: 0.06em;
+    text-shadow: 0 3px 18px rgba(0, 0, 0, 0.7);
+  }
+  .tagline {
+    margin: 0;
+    max-width: 34em;
+    color: #d6e6f7;
+    font-size: clamp(14px, 1.6vw, 19px);
+    line-height: 1.45;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  }
+  .action {
+    margin: 10px 0 0;
+    color: #ffd479;
+    font-size: clamp(14px, 1.6vw, 18px);
+    letter-spacing: 0.08em;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+  }
+  #title .action { animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.45; } }
+  #won p, #lost p { margin: 0; font-size: clamp(15px, 1.7vw, 20px); }
+
+  #stats {
+    position: absolute;
+    top: 16px;
+    left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(8, 13, 24, 0.55);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 3px #000;
+  }
+  #toast {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    max-width: min(70vw, 640px);
+    padding: 9px 16px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 212, 121, 0.35);
+    border-radius: 999px;
+    background: rgba(10, 17, 30, 0.8);
+    color: #ffe8b0;
+    font-size: 15px;
+    text-align: center;
+  }
+  #hotbar {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    display: flex;
+    gap: 8px;
+    transform: translateX(-50%);
+  }
+  .slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    width: 78px;
+    padding: 6px 4px 7px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 9px;
+    background: rgba(8, 13, 24, 0.72);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+  }
+  .slot .key { color: #9fb5cd; font-size: 10px; letter-spacing: 0.08em; }
+  .slot .name { font-size: 12px; font-weight: 600; }
+  .slot .count { color: #ffd479; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .slot.selected {
+    border-color: #ffd479;
+    background: rgba(45, 37, 18, 0.82);
+    box-shadow: 0 0 0 2px rgba(255, 212, 121, 0.45), 0 3px 14px rgba(0, 0, 0, 0.45);
+    transform: translateY(-3px);
+  }
+  .slot.empty { opacity: 0.45; }
+  @media (max-width: 560px) {
+    .slot { width: 60px; }
+    .slot .name { font-size: 10px; }
+  }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Pocket Quarry: dig through the block ground, place blocks and bring up six gems"></canvas>
+<canvas id="game" aria-label="SKYFALL ISLE: dig through the block ground, place blocks and bring up six gems"></canvas>
+<div id="ui">
+  <section id="title" class="screen">
+    <h1>SKYFALL ISLE</h1>
+    <p class="tagline">The isle is shedding its rim — recover the 12 sky shards before you fall</p>
+    <p class="action">Click to play</p>
+  </section>
+  <div id="hud" class="hidden">
+    <div id="stats">
+      <span id="shards">Shards 0 / 12</span>
+      <span id="nearest">Nearest shard: —</span>
+      <span id="sound">Sound on (M)</span>
+    </div>
+    <div id="toast" class="hidden"></div>
+    <div id="hotbar"></div>
+  </div>
+  <section id="pause" class="screen hidden">
+    <h2>Paused — click to resume</h2>
+  </section>
+  <section id="won" class="screen hidden">
+    <h2>The isle holds</h2>
+    <p id="won-time">Time 0:00.0</p>
+    <p id="won-best">Best —</p>
+    <p class="action">Click to play again</p>
+  </section>
+  <section id="lost" class="screen hidden">
+    <h2 id="lost-cause">You fell into the void</h2>
+    <p class="action">Click to play again</p>
+  </section>
+</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

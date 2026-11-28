@@ -2,11 +2,11 @@
 // scale, one mesh per chunk rebuilt only when a block in it changes, the aimed-block outline, and a
 // small pool of dust for every block that leaves the isle.
 import * as THREE from '../vendor/three.min.js';
-import { ATLAS_COLUMNS, BLOCKS, TILE_PIXELS } from '../config.js';
+import { ATLAS_COLUMNS, BLOCKS, TILE_PIXELS } from './config.js';
 import { buildChunkMesh } from './mesher.js';
 import { createAtlasCanvas } from './textures.js';
 import { MODE_TITLE } from './game.js';
-import { CHUNK, PLAYER, WORLD_SIZE } from '../config.js';
+import { CHUNK, PLAYER, WORLD_SIZE } from './config.js';
 
 const DUST_MAX = 420;
 const DUST_PER_BLOCK = 5;
@@ -238,11 +238,12 @@ export function createView(canvas) {
     stepDust(dt);
 
     if (run.mode === MODE_TITLE) {
-      // The title screen drifts around the isle so the whole floating slab is in view.
+      // The title screen drifts around the isle so the whole floating slab stays in view.
       const angle = clock * 0.055 - 0.9;
       const radius = 52;
-      camera.position.set(Math.cos(angle) * radius, 30, Math.sin(angle) * radius);
-      camera.lookAt(0, 13, 0);
+      const center = WORLD_SIZE / 2;
+      camera.position.set(center + Math.cos(angle) * radius, 30, center + Math.sin(angle) * radius);
+      camera.lookAt(center, 13, center);
     } else {
       const eye = player.eye();
       const bob = run.mode === 'play' ? Math.sin(player.body.walked * 2.6) * 0.035 : 0;

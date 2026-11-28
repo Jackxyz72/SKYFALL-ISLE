@@ -3,8 +3,8 @@
 // chain of touching blocks back to the isle's core; cut that chain and the orphaned stone loses its
 // hold and falls into the void. The isle also sheds its own rim, a pair of blocks every few seconds.
 import {
-  AIR, BLOCKS, CHUNK, CORE, DIRT, ERODE_BLOCKS, ERODE_EVERY,
-  GRASS, LEAVES, SAND, SHARD, SHARD_TOTAL, STONE, SURFACE_Y, WOOD, WORLD_HEIGHT, WORLD_SIZE,
+  AIR, BLOCKS, CHUNK, CORE, CROP, DIRT, ERODE_BLOCKS, ERODE_EVERY, FLOWER,
+  GRASS, LEAVES, ORE, SAND, SHARD, SHARD_TOTAL, STONE, SURFACE_Y, WOOD, WORLD_HEIGHT, WORLD_SIZE,
 } from './config.js';
 
 const S = WORLD_SIZE;
@@ -74,6 +74,7 @@ export function createWorld(random) {
 
   const world = {
     cells, size: S, height: H, anchors: [], shards: [], erodeClock: 0, sheds: 0,
+    startSolid: 0, solidNow: 0, generation: 0, integrityCache: 100,
     index, inside, get, solid, set, topY, markDirty,
   };
 
@@ -163,6 +164,29 @@ export function createWorld(random) {
       }
     }
 
+    // Blooms and crops dress the grass tops, so the isle reads as a tended place, not bare stone.
+    for (let attempt = 0; attempt < 1400; attempt += 1) {
+      const x = 2 + Math.floor(random() * (S - 4));
+      const z = 2 + Math.floor(random() * (S - 4));
+      const y = topY(x, z);
+      if (y < 1 || y + 1 >= H || get(x, y, z) !== GRASS || get(x, y + 1, z) !== AIR) continue;
+      put(x, y + 1, z, random() < 0.5 ? FLOWER : CROP);
+    }
+
+    // Amber ore glints out of every exposed cliff of the keel.
+    for (let attempt = 0; attempt < 900; attempt += 1) {
+      const x = 1 + Math.floor(random() * (S - 2));
+      const z = 1 + Math.floor(random() * (S - 2));
+      const top = topY(x, z);
+      if (top < 2) continue;
+      const y = 1 + Math.floor(random() * Math.max(1, top - 1));
+      if (get(x, y, z) !== STONE) continue;
+      const exposed = !solid(x + 1, y, z) || !solid(x - 1, y, z) || !solid(x, y, z + 1)
+        || !solid(x, y, z - 1) || !solid(x, y - 1, z);
+      if (!exposed) continue;
+      put(x, y, z, ORE);
+    }
+
     // The core: nine unbreakable blocks at the bottom of the keel, what the whole isle hangs from.
     const c = S >> 1;
     for (let dx = -1; dx <= 1; dx += 1) {
@@ -178,6 +202,26 @@ export function createWorld(random) {
       }
     }
     dirty.clear();
+
+    // The yardstick the integrity panel reads: how much of the isle is still standing.
+    let standing = 0;
+    for (let i = 0; i < cells.length; i += 1) if (cells[i] !== AIR) standing += 1;
+    world.startSolid = standing;
+    world.solidNow = standing;
+    world.generation += 1;
+
+    // A regenerated isle has no mesh yet: every chunk must be rebuilt on the next frame.
+    for (let cx = 0; cx < S / CHUNK; cx += 1) {
+      for (let cz = 0; cz < S / CHUNK; cz += 1) dirty.add(`${cx},${cz}`);
+    }
+  }
+
+  /** Percent of the isle's blocks still in place (100 at a fresh isle, lower as the rim sheds). */
+  function integrity() {
+    let standing = 0;
+    for (let i = 0; i < cells.length; i += 1) if (cells[i] !== AIR) standing += 1;
+    world.solidNow = standing;
+    return world.startSolid > 0 ? (100 * standing) / world.startSolid : 100;
   }
 
   /** The twist: drop every block whose chain of neighbours no longer reaches the core. */
@@ -277,6 +321,6 @@ export function createWorld(random) {
     return out;
   }
 
-  Object.assign(world, { generate, cascade, mine, place, erode, pendingShards, takeDirty, dims: { S, H } });
+  Object.assign(world, { generate, cascade, mine, place, erode, pendingShards, takeDirty, integrity, dims: { S, H } });
   return world;
 }

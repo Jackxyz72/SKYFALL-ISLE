@@ -28,6 +28,7 @@ export const TILE = {
   GRASS_TOP: 0, GRASS_SIDE: 1, DIRT: 2, STONE: 3,
   WOOD_SIDE: 4, WOOD_TOP: 5, LEAVES: 6, SAND: 7,
   SHARD: 8, CORE: 9, ROCK: 10, CLOUD: 11,
+  FLOWER: 12, CROP: 13, ORE: 14,
 };
 export const ATLAS_COLUMNS = 4;
 export const TILE_PIXELS = 16;
@@ -41,6 +42,9 @@ export const LEAVES = 5;
 export const SAND = 6;
 export const SHARD = 7;
 export const CORE = 8;
+export const FLOWER = 9;
+export const CROP = 10;
+export const ORE = 11;
 
 /** Each block kind: its name, whether it stops a body, its atlas tiles and the dust it breaks into. */
 export const BLOCKS = [
@@ -53,6 +57,9 @@ export const BLOCKS = [
   { name: 'Sand', solid: true, tiles: { top: TILE.SAND, side: TILE.SAND, bottom: TILE.SAND }, dust: '#d8c27a' },
   { name: 'Sky Shard', solid: true, tiles: { top: TILE.SHARD, side: TILE.SHARD, bottom: TILE.SHARD }, dust: '#79e9ff' },
   { name: 'Core', solid: true, tiles: { top: TILE.CORE, side: TILE.CORE, bottom: TILE.CORE }, dust: '#8f7dd6' },
+  { name: 'Bloom', solid: false, tiles: { top: TILE.FLOWER, side: TILE.FLOWER, bottom: TILE.FLOWER }, dust: '#ff9ad5' },
+  { name: 'Crop', solid: false, tiles: { top: TILE.CROP, side: TILE.CROP, bottom: TILE.CROP }, dust: '#e8c765' },
+  { name: 'Ore', solid: true, tiles: { top: TILE.ORE, side: TILE.ORE, bottom: TILE.ORE }, dust: '#ffcf6b' },
 ];
 
 /** How bright each face of a block is drawn: the sun is high and to the west. */

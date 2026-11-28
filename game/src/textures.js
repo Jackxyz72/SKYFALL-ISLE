@@ -140,6 +140,57 @@ function rock(set) {
   }
 }
 
+/** A bloom: pink and white petals on a dark green stalk. */
+function flower(set) {
+  for (let y = 0; y < TILE_PIXELS; y += 1) {
+    for (let x = 0; x < TILE_PIXELS; x += 1) {
+      set(x, y, rgb([72, 132, 52], -12 + hash(x, y) * 18));
+    }
+  }
+  for (let y = 2; y < 10; y += 1) set(7 + (y % 3 === 0 ? 1 : 0), y, rgb([88, 150, 62], 0));
+  for (let y = 3; y < 9; y += 1) {
+    for (let x = 3; x < 12; x += 1) {
+      const d = Math.hypot(x - 7.5, y - 4.5);
+      if (d > 3.4) continue;
+      if (d < 1.1) set(x, y, rgb([255, 244, 190], 0));
+      else set(x, y, rgb([245, 130, 196], -18 + hash(x, y) * 34));
+    }
+  }
+  if (hash(3, 11) > 0.4) set(3, 11, rgb([180, 226, 120], 0));
+  if (hash(12, 10) > 0.4) set(12, 10, rgb([180, 226, 120], 0));
+}
+
+/** A crop: golden stalks in rows, ready to harvest. */
+function crop(set) {
+  for (let y = 0; y < TILE_PIXELS; y += 1) {
+    for (let x = 0; x < TILE_PIXELS; x += 1) {
+      set(x, y, rgb([96, 74, 40], -10 + hash(x, y) * 16));
+    }
+  }
+  for (let stalk = 1; stalk < TILE_PIXELS; stalk += 4) {
+    for (let y = 1; y < 13; y += 1) {
+      set(stalk, y, rgb([164, 196, 84], -12 + hash(stalk, y) * 22));
+      if (y < 6 && (y + stalk) % 3 === 0) set(stalk + 1, y, rgb([206, 168, 70], 0));
+    }
+  }
+  for (let x = 0; x < TILE_PIXELS; x += 1) {
+    if (hash(x, 14) > 0.4) set(x, 13 + (x % 2), rgb([226, 190, 82], -10 + hash(x, 15) * 20));
+  }
+}
+
+/** Ore: warm amber veins glinting out of dark rock. */
+function ore(set) {
+  for (let y = 0; y < TILE_PIXELS; y += 1) {
+    for (let x = 0; x < TILE_PIXELS; x += 1) {
+      const n = hash(x, y) * 0.6 + hash(x >> 1, y >> 1) * 0.4;
+      set(x, y, rgb([92, 96, 108], -12 + n * 26));
+      const vein = (x * 5 + y * 3) % 19 < 3 || (Math.hypot(x - 10, y - 6) < 2.6);
+      if (vein) set(x, y, rgb([246, 176, 62], -14 + hash(x, y) * 34));
+      if (Math.hypot(x - 3, y - 12) < 1.6) set(x, y, rgb([255, 214, 120], 0));
+    }
+  }
+}
+
 function cloud(set) {
   for (let y = 0; y < TILE_PIXELS; y += 1) {
     for (let x = 0; x < TILE_PIXELS; x += 1) {
@@ -162,6 +213,9 @@ const PAINTERS = {
   [TILE.CORE]: core,
   [TILE.ROCK]: rock,
   [TILE.CLOUD]: cloud,
+  [TILE.FLOWER]: flower,
+  [TILE.CROP]: crop,
+  [TILE.ORE]: ore,
 };
 
 /** Paint the whole block atlas onto a canvas, one tile per entry of TILE. */

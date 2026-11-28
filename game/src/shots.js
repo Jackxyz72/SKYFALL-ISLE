@@ -3,7 +3,11 @@
 // builds a couple of blocks on the surface (the isle sheds its rim as it goes), then mines the shard.
 // The end scene keeps digging until the isle lets the digger fall into the void below it, so the same
 // seed always gives the same frame.
-import { AIR, SHARD, SHARD_TOTAL, STEP } from './config.js';
+//
+// The play frame is then restaged as a vantage on the rim looking across the isle, and the end frame
+// as one hanging just under the rim looking along the underside, so both read as the isle rather
+// than as a hole or a black screen.
+import { AIR, GRASS, SAND, SHARD, SHARD_TOTAL, STEP } from './config.js';
 import { MODE_PLAY, MODE_TITLE } from './game.js';
 
 /** A full set of controls for one fixed step; each call overrides what it needs. */
@@ -16,16 +20,6 @@ const NEUTRAL = {
 /** Hold the controls for `seconds` of play. */
 function play(game, seconds, controls) {
   for (let t = 0; t < seconds; t += STEP) game.step(STEP, { ...NEUTRAL, ...controls });
-}
-
-/** Point the head at the centre of a cell, for the staged camera. */
-function aimAt(game, x, y, z) {
-  const eye = game.player.eye();
-  const dx = x + 0.5 - eye.x;
-  const dy = y + 0.5 - eye.y;
-  const dz = z + 0.5 - eye.z;
-  game.player.look.yaw = Math.atan2(-dx, -dz);
-  game.player.look.pitch = Math.atan2(dy, Math.hypot(dx, dz));
 }
 
 /** Break one cell through the real dig rule, without needing the head to be aimed at it. */
@@ -132,6 +126,90 @@ function dropToVoid(game) {
 }
 
 /**
+ * Every column where the isle ends: a grass or sand top with open sky beside it, the direction the
+ * drop faces, and the bottom of the column (the underside of the rim).
+ */
+function rimSpots(game) {
+  const world = game.world;
+  const spots = [];
+  for (let x = 1; x < world.size - 1; x += 1) {
+    for (let z = 1; z < world.size - 1; z += 1) {
+      const y = world.topY(x, z);
+      if (y < 0) continue;
+      const id = world.get(x, y, z);
+      if (id !== GRASS && id !== SAND) continue;
+      let outX = 0;
+      let outZ = 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (world.topY(x + dx, z + dz) < 0) {
+          outX += dx;
+          outZ += dz;
+        }
+      }
+      if (outX === 0 && outZ === 0) continue;
+      const len = Math.hypot(outX, outZ);
+      let bottom = y;
+      while (bottom > 0 && world.solid(x, bottom - 1, z)) bottom -= 1;
+      spots.push({ x, y, z, bottom, outX: outX / len, outZ: outZ / len });
+    }
+  }
+  return spots;
+}
+
+/** Point the head along (ux, uz) with a pitch, the way a mouse would. */
+function face(game, ux, uz, pitch) {
+  game.player.look.yaw = Math.atan2(-ux, -uz);
+  game.player.look.pitch = pitch;
+}
+
+/** Turn a flat direction by `angle` radians (positive turns it to the left in world space). */
+function turn(ux, uz, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [ux * cos - uz * sin, ux * sin + uz * cos];
+}
+
+/** The play frame: stand on the rim and look across the isle, the drop running off the frame side. */
+function stageRimView(game, spot) {
+  game.player.spawn(spot.x + 0.5, spot.y + 1.04, spot.z + 0.5);
+  const half = game.world.size / 2;
+  const dx = half - (spot.x + 0.5);
+  const dz = half - (spot.z + 0.5);
+  const len = Math.hypot(dx, dz) || 1;
+  // Face inland, then swing the view along the rim: terrain and trees fill one side, void the other.
+  const [ux, uz] = turn(dx / len, dz / len, 1.05);
+  face(game, ux, uz, -0.12);
+  game.player.body.walked = 0;
+
+  const eye = game.player.eye();
+  let nearest = Infinity;
+  for (const p of game.world.pendingShards()) {
+    nearest = Math.min(nearest, Math.hypot(p.x + 0.5 - eye.x, p.y + 0.5 - eye.y, p.z + 0.5 - eye.z));
+  }
+  game.run.nearest = nearest;
+}
+
+/**
+ * The end frame: hang in the void a few blocks off the rim, just under its lip, looking along the
+ * underside as it steps away into the keel.
+ */
+function stageUnderside(game, spot) {
+  const eyeY = spot.bottom - 1.3;
+  game.player.spawn(
+    spot.x + 0.5 + spot.outX * 4,
+    eyeY - 1.6,
+    spot.z + 0.5 + spot.outZ * 4,
+  );
+  const half = game.world.size / 2;
+  const dx = half - (spot.x + 0.5);
+  const dz = half - (spot.z + 0.5);
+  const len = Math.hypot(dx, dz) || 1;
+  const [ux, uz] = turn(dx / len, dz / len, 1.2);
+  face(game, ux, uz, -0.05);
+  game.player.body.walked = 0;
+}
+
+/**
  * Set `game` to the named scene (start, play or end; any other name is start), returning the best time
  * the screen shows.
  */
@@ -158,13 +236,19 @@ export function stageShot(name, game) {
     play(game, 1.2, {});
     game.run.time += 71;
     game.run.message = `Sky shard ${game.run.shards} of ${SHARD_TOTAL}`;
-    aimAt(game, shard.x, shard.y, shard.z);
   }
 
   if (name === 'end' && game.run.mode === MODE_PLAY) {
     dropToVoid(game);
     game.run.time += 40;
-    game.player.look.pitch = -1.2;
   }
+
+  // The highest stretch of rim, and the highest stretch away from it, so the two frames differ.
+  const rim = rimSpots(game).sort((p, q) => q.y - p.y || q.bottom - p.bottom);
+  const playSpot = rim[0];
+  const endSpot = rim.find((s) => Math.hypot(s.x - playSpot.x, s.z - playSpot.z) > 14) ?? playSpot;
+
+  if (name === 'play') stageRimView(game, playSpot);
+  else if (game.run.mode !== MODE_PLAY) stageUnderside(game, endSpot);
   return 0;
 }
